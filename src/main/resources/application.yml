@@ -1,0 +1,93 @@
+logger:
+  levels:
+    io.micronaut.security: DEBUG
+
+micronaut:
+  application:
+    name: webhook-service
+  server:
+    default-content-type: application/json
+    cors:
+      enabled: true
+      configurations:
+        web:
+          allowed-origins:
+            - https://local.portal.io:3000
+            - https://localhost:3000
+          allowed-methods: [ GET, POST, PUT, PATCH, DELETE, OPTIONS ]
+          allowed-headers: [ Authorization, Content-Type, X-Requested-With, Accept, Origin ]
+  metrics:
+    enabled: true
+    export:
+      cloudwatch:
+        enabled: true
+  router:
+    static-resources:
+      webhook-docs-public-res:
+        paths: classpath:META-INF/swagger/views/swagger-ui/res
+        mapping: /webhook-docs/public/res/**
+      webhook-docs-public-spec:
+        paths: classpath:META-INF/swagger
+        mapping: /webhook-docs/public/swagger/**
+      webhook-docs-public:
+        paths: classpath:META-INF/swagger/views/swagger-ui/public
+        mapping: /webhook-docs/public/**
+      webhook-docs-private-res:
+        paths: classpath:META-INF/swagger/views/swagger-ui/res
+        mapping: /webhook-docs/private/res/**
+      webhook-docs-private-spec:
+        paths: classpath:META-INF/swagger
+        mapping: /webhook-docs/private/swagger/**
+      webhook-docs-private:
+        paths: classpath:META-INF/swagger/views/swagger-ui/private
+        mapping: /webhook-docs/private/**
+  security:
+    authentication: bearer
+    endpoints:
+      login:
+        enabled: false
+      logout:
+        enabled: false
+    intercept-url-map:
+      - access: isAnonymous()
+        pattern: /webhook-docs/**
+  http:
+    services:
+      cloud-api:
+        urls:
+          - ${CLOUD_API_URL:`http://127.0.0.1:8000`}
+      webhooks:
+        connect-timeout: 3s
+        read-timeout: 5s
+        follow-redirects: false
+        max-content-length: 64KB
+  serde:
+    serialization:
+      inclusion: ALWAYS
+
+application:
+  metadata:
+    service-name: ${NEW_RELIC_APP_NAME:webhook-api}
+    service-version: "1.0.0"
+    environment: ${ENVIRONMENT:local}
+    host: ${HOST_INSTANCE_ID:unknown-host}
+
+webhooks:
+  blocked-domains:
+    - smileinspector.io
+    - meshlib.io
+    - localhost
+    - local
+    - internal
+
+dynamodb:
+  webhook-configurations-table-name: ${DYNAMODB_WEBHOOK_CONFIGURATIONS_TABLE_NAME:webhook-configurations-table-dev}
+
+domain-events:
+  queue-url: ${DOMAIN_EVENTS_QUEUE_URL:}
+  max-concurrency: ${DOMAIN_EVENTS_MAX_CONCURRENCY:50}
+  heartbeat-interval: 20s
+  visibility-timeout: 60s
+
+aws:
+  region: ${AWS_REGION:us-east-1}

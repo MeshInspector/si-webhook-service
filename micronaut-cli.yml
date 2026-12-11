@@ -1,0 +1,6 @@
+applicationType: default
+defaultPackage: io.smileinspector
+testFramework: kotest
+sourceLanguage: kotlin
+buildTool: gradle_kotlin
+features: [ amazon-cloudwatch-logging, app-name, github-workflow-ci, gradle, http-client-test, kotlin, kotlin-application, ksp, logback, micronaut-aot, micronaut-build, micronaut-http-validation, netty-server, readme, serialization-jackson, shade, static-resources, testcontainers ]
