@@ -81,3 +81,7 @@ DOMAIN_EVENTS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/<account>/domain-eve
 Without `DOMAIN_EVENTS_QUEUE_URL` the consumer is not started.
 
 Tests need Docker (LocalStack DynamoDB): `./gradlew test`.
+
+# License
+
+The source code in this repository is licensed under the GNU General Public License v3.0 only (`GPL-3.0-only`). The full text is in [LICENSE](LICENSE).
