@@ -180,7 +180,7 @@ class WebhookConfigurationsControllerTest(
         "PUT rejects internal and own hosts with 400" {
             listOf(
                 "https://api.smileinspector.io/hook",
-                "https://api.dev.example.com/hook",
+                "https://api.meshlib.io/hook",
                 "https://localhost/hook",
                 "https://169.254.169.254/latest/meta-data",
                 "https://user:pass@example.com/hook",
