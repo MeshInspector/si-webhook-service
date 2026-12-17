@@ -68,7 +68,10 @@ Each delivery to an account webhook (status, attempts, HTTP status, error) is sa
 for 30 days and is read through `GET /v1/webhook-configurations/deliveries` (the current account; root admins can pass
 `accountUid`). `POST /v1/webhook-configurations/{eventType}/test` sends a sample event once with `X-Webhook-Test: true`
 and returns how the endpoint answered; it is not saved to the history.
-A failed delivery is not retried later.
+A failed delivery is not retried later. A root admin can send it again with
+`POST /v1/webhook-configurations/admin/deliveries/resend?accountUid=&deliveryId=`: the payload saved with the delivery
+goes to the current webhook of its event type with the same `X-Webhook-Event-Id`, and the result is saved as a new
+delivery.
 Event types are routed to a `DomainEventHandler` through a map in `DomainEventProcessor`; other services subscribe to the bus with their own
 rule and queue.
 

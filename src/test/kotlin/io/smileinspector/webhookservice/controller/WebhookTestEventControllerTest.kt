@@ -21,13 +21,18 @@ import io.smileinspector.webhookservice.auth.context.UserSecurityContext
 import io.smileinspector.webhookservice.config.DynamoDbTestContainer
 import io.smileinspector.webhookservice.dto.SaveWebhookConfigurationRequestDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationDto
+import io.smileinspector.webhookservice.dto.WebhookDeliveryDto
 import io.smileinspector.webhookservice.dto.WebhookTestResultDto
+import io.smileinspector.webhookservice.entity.WebhookDelivery
 import io.smileinspector.webhookservice.entity.WebhookDeliveryStatus
 import io.smileinspector.webhookservice.event.AccountAwareEvent
 import io.smileinspector.webhookservice.event.RevisionRejectedEvent
 import io.smileinspector.webhookservice.repository.TestWebhookConfigurationsTable
+import io.smileinspector.webhookservice.repository.TestWebhookDeliveriesTable
+import io.smileinspector.webhookservice.repository.WebhookDeliveriesRepository
 import io.smileinspector.webhookservice.webhook.DeliveryResult
 import io.smileinspector.webhookservice.webhook.WebhookSender
+import java.net.URLEncoder
 import java.util.UUID
 
 @MicronautTest
@@ -36,6 +41,8 @@ class WebhookTestEventControllerTest(
     private val userSecurityContext: UserSecurityContext,
     private val testTable: TestWebhookConfigurationsTable,
     private val sender: WebhookSender,
+    private val deliveriesTable: TestWebhookDeliveriesTable,
+    private val deliveriesRepository: WebhookDeliveriesRepository,
 ) : StringSpec() {
 
     companion object {
@@ -63,10 +70,42 @@ class WebhookTestEventControllerTest(
     private fun sendTest(path: String): WebhookTestResultDto =
         client.toBlocking().retrieve(HttpRequest.POST(path, ""), WebhookTestResultDto::class.java)
 
+    private val eventId = UUID.fromString("00000000-0000-0000-0000-00000000000a")
+    private val failedDeliveryId = "2026-12-17T10:00:00.000Z#$eventId"
+    private val payload = "{\"eventId\":\"$eventId\"}"
+
+    private suspend fun saveFailedDelivery(payload: String?) {
+        deliveriesRepository.save(
+            WebhookDelivery(
+                accountUid = otherAccountUid.toString(),
+                deliveryId = failedDeliveryId,
+                eventId = eventId.toString(),
+                eventType = "REVISION_REJECTED",
+                url = "https://old.example.com/hook",
+                status = "FAILED",
+                attempts = 1,
+                httpStatus = 401,
+                createdAt = "2026-12-17T10:00:00.000Z",
+                payload = payload,
+            )
+        )
+    }
+
+    private fun resend(): WebhookDeliveryDto =
+        client.toBlocking().retrieve(
+            HttpRequest.POST(
+                "/v1/webhook-configurations/admin/deliveries/resend?accountUid=$otherAccountUid" +
+                    "&deliveryId=${URLEncoder.encode(failedDeliveryId, Charsets.UTF_8)}",
+                "",
+            ),
+            WebhookDeliveryDto::class.java,
+        )
+
     init {
         beforeTest {
             clearAllMocks(answers = false, recordedCalls = true)
             testTable.recreate()
+            deliveriesTable.recreate()
             every { userSecurityContext.getCurrentUserUid() } returns userUid
             every { userSecurityContext.getAccountUid() } returns accountUid
         }
@@ -96,6 +135,35 @@ class WebhookTestEventControllerTest(
 
             result.status shouldBe "DELIVERED"
             coVerify { sender.send(match { it.accountUid == otherAccountUid.toString() }, any(), true) }
+        }
+
+        "POST resend sends the saved payload to the current webhook and saves a new delivery" {
+            save("/v1/webhook-configurations/admin/REVISION_REJECTED?accountUid=$otherAccountUid")
+            saveFailedDelivery(payload)
+            coEvery { sender.resend(any(), eventId, payload) } returns
+                DeliveryResult(WebhookDeliveryStatus.DELIVERED, attempts = 1, httpStatus = 200, payload = payload)
+
+            val result = resend()
+
+            result.status shouldBe "DELIVERED"
+            result.httpStatus shouldBe 200
+            result.eventId shouldBe eventId.toString()
+            result.url shouldBe "https://example.com/hook"
+            result.resendable shouldBe true
+            coVerify(exactly = 1) { sender.resend(match { it.url == "https://example.com/hook" }, eventId, payload) }
+            deliveriesRepository.find(otherAccountUid, result.deliveryId)?.status shouldBe "DELIVERED"
+        }
+
+        "POST resend returns 400 for a delivery without a saved payload" {
+            save("/v1/webhook-configurations/admin/REVISION_REJECTED?accountUid=$otherAccountUid")
+            saveFailedDelivery(payload = null)
+
+            shouldThrow<HttpClientResponseException> { resend() }.status shouldBe HttpStatus.BAD_REQUEST
+            coVerify(exactly = 0) { sender.resend(any(), any(), any()) }
+        }
+
+        "POST resend returns 404 for an unknown delivery" {
+            shouldThrow<HttpClientResponseException> { resend() }.status shouldBe HttpStatus.NOT_FOUND
         }
 
         "POST test returns 404 when the account has no webhook for the type" {

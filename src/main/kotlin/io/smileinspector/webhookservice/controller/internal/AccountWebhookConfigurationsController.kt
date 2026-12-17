@@ -18,6 +18,7 @@ import io.smileinspector.webhookservice.auth.permission.Permission
 import io.smileinspector.webhookservice.dto.SaveWebhookConfigurationRequestDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationListResponseDto
+import io.smileinspector.webhookservice.dto.WebhookDeliveryDto
 import io.smileinspector.webhookservice.dto.WebhookTestResultDto
 import io.smileinspector.webhookservice.service.WebhookConfigurationsService
 import io.swagger.v3.oas.annotations.Operation
@@ -73,6 +74,17 @@ open class AccountWebhookConfigurationsController(
     @Produces(MediaType.APPLICATION_JSON)
     open suspend fun sendTest(eventType: String, @QueryValue accountUid: UUID): WebhookTestResultDto =
         webhookConfigurationsService.sendTest(eventType, accountUid)
+
+    @Post("/deliveries/resend")
+    @Operation(
+        summary = "Resend a webhook delivery of an account",
+        description = "Sends the saved event of the delivery again to the current webhook of its event type, " +
+            "with the same `X-Webhook-Event-Id`. The result is saved to the delivery history as a new delivery.",
+    )
+    @Consumes(MediaType.ALL)
+    @Produces(MediaType.APPLICATION_JSON)
+    open suspend fun resendDelivery(@QueryValue accountUid: UUID, @QueryValue deliveryId: String): WebhookDeliveryDto =
+        webhookConfigurationsService.resendDelivery(accountUid, deliveryId)
 
     @Delete("/{eventType}")
     @Operation(summary = "Delete webhook configuration of an account")

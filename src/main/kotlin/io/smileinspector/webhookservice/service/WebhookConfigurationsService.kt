@@ -13,6 +13,7 @@ import io.smileinspector.webhookservice.entity.WebhookEventType
 import io.smileinspector.webhookservice.exception.ObjectNotFoundException
 import io.smileinspector.webhookservice.repository.WebhookConfigurationsRepository
 import io.smileinspector.webhookservice.repository.WebhookDeliveriesRepository
+import io.smileinspector.webhookservice.webhook.WebhookEventHandler
 import io.smileinspector.webhookservice.webhook.WebhookSender
 import io.smileinspector.webhookservice.webhook.WebhookUrlValidator
 import io.smileinspector.webhookservice.webhook.testEvent
@@ -31,6 +32,7 @@ open class WebhookConfigurationsService(
     private val userSecurityContext: UserSecurityContext,
     private val urlValidator: WebhookUrlValidator,
     private val sender: WebhookSender,
+    private val eventHandler: WebhookEventHandler,
 ) {
 
     fun getEventTypes(): List<String> = WebhookEventType.entries.map { it.name }
@@ -120,6 +122,15 @@ open class WebhookConfigurationsService(
         )
     }
 
+    open suspend fun resendDelivery(accountUid: UUID, deliveryId: String): WebhookDeliveryDto {
+        val delivery = deliveriesRepository.find(accountUid, deliveryId)
+            ?: throw ObjectNotFoundException("Webhook delivery not found: $deliveryId")
+        val payload = delivery.payload
+            ?: throw IllegalArgumentException("Webhook delivery $deliveryId has no saved event to resend")
+        val configuration = findOrThrow(accountUid, parseEventType(delivery.eventType))
+        return eventHandler.resend(configuration, UUID.fromString(delivery.eventId), payload).toDto()
+    }
+
     private suspend fun findOrThrow(accountUid: UUID, type: WebhookEventType): WebhookConfiguration =
         repository.find(accountUid, type) ?: throw ObjectNotFoundException("Webhook configuration not found: $type")
 
@@ -159,6 +170,7 @@ open class WebhookConfigurationsService(
     )
 
     private fun WebhookDelivery.toDto() = WebhookDeliveryDto(
+        deliveryId = deliveryId,
         eventId = eventId,
         eventType = eventType,
         url = url,
@@ -168,5 +180,6 @@ open class WebhookConfigurationsService(
         error = error,
         durationMs = durationMs,
         createdAt = createdAt,
+        resendable = payload != null,
     )
 }

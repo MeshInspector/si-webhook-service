@@ -3,6 +3,7 @@ package io.smileinspector.webhookservice.webhook
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.http.HttpRequest
 import io.micronaut.http.HttpStatus
+import io.micronaut.http.MediaType
 import io.micronaut.http.client.HttpClient
 import io.micronaut.http.client.annotation.Client
 import io.micronaut.http.client.exceptions.ContentLengthExceededException
@@ -11,6 +12,7 @@ import io.micronaut.http.client.exceptions.HttpClientResponseException
 import io.smileinspector.webhookservice.dto.WebhookPayloadDto
 import io.smileinspector.webhookservice.entity.WebhookConfiguration
 import io.smileinspector.webhookservice.entity.WebhookDeliveryStatus
+import io.micronaut.json.JsonMapper
 import io.smileinspector.webhookservice.event.AccountAwareEvent
 import jakarta.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -19,6 +21,7 @@ import kotlinx.coroutines.reactive.awaitSingle
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
 import java.net.URISyntaxException
+import java.util.UUID
 
 private val logger = KotlinLogging.logger {}
 
@@ -31,27 +34,38 @@ private const val ATTEMPT_TIMEOUT_MS = 5000L
 open class WebhookSender(
     @Client(id = "webhooks") private val httpClient: HttpClient,
     private val urlValidator: WebhookUrlValidator,
+    private val jsonMapper: JsonMapper,
 ) {
 
-    open suspend fun send(configuration: WebhookConfiguration, event: AccountAwareEvent, test: Boolean = false): DeliveryResult {
+    open suspend fun send(configuration: WebhookConfiguration, event: AccountAwareEvent, test: Boolean = false): DeliveryResult =
+        sendPayload(configuration, event.eventId, jsonMapper.writeValueAsString(payloadOf(configuration, event)), test)
+
+    open suspend fun resend(configuration: WebhookConfiguration, eventId: UUID, payload: String): DeliveryResult =
+        sendPayload(configuration, eventId, payload, test = false)
+
+    private suspend fun sendPayload(
+        configuration: WebhookConfiguration,
+        eventId: UUID,
+        payload: String,
+        test: Boolean,
+    ): DeliveryResult {
         val host = hostOf(configuration.url)
         try {
             urlValidator.validate(configuration.url)
         } catch (e: IllegalArgumentException) {
             logger.error { "Webhook ${configuration.eventType} for account ${configuration.accountUid} to $host rejected: ${e.message}" }
-            return DeliveryResult(WebhookDeliveryStatus.REJECTED, attempts = 0, error = e.message)
+            return DeliveryResult(WebhookDeliveryStatus.REJECTED, attempts = 0, error = e.message, payload = payload)
         }
-        val payload = payloadOf(configuration, event)
 
         var attempt = 0
         while (true) {
-            val failure = deliver(configuration, event, payload, test)
+            val failure = deliver(configuration, eventId, payload, test)
             if (failure.reason == null) {
-                return DeliveryResult(WebhookDeliveryStatus.DELIVERED, attempt + 1, failure.httpStatus)
+                return DeliveryResult(WebhookDeliveryStatus.DELIVERED, attempt + 1, failure.httpStatus, payload = payload)
             }
             if (test || !failure.retryable || attempt == RETRY_DELAYS_MS.size) {
                 logger.error { "Webhook ${configuration.eventType} delivery to $host failed after ${attempt + 1} attempts: ${failure.reason}" }
-                return DeliveryResult(WebhookDeliveryStatus.FAILED, attempt + 1, failure.httpStatus, failure.reason)
+                return DeliveryResult(WebhookDeliveryStatus.FAILED, attempt + 1, failure.httpStatus, failure.reason, payload)
             }
             logger.warn { "Webhook ${configuration.eventType} delivery attempt ${attempt + 1} failed: ${failure.reason}" }
             delay(RETRY_DELAYS_MS[attempt++])
@@ -60,14 +74,15 @@ open class WebhookSender(
 
     private suspend fun deliver(
         configuration: WebhookConfiguration,
-        event: AccountAwareEvent,
-        payload: WebhookPayloadDto,
+        eventId: UUID,
+        payload: String,
         test: Boolean,
     ): AttemptResult =
         try {
             val request = HttpRequest.POST(configuration.url, payload)
+                .contentType(MediaType.APPLICATION_JSON_TYPE)
                 .bearerAuth(configuration.token)
-                .header(WEBHOOK_EVENT_ID_HEADER, event.eventId.toString())
+                .header(WEBHOOK_EVENT_ID_HEADER, eventId.toString())
                 .apply { if (test) header(WEBHOOK_TEST_HEADER, "true") }
             val response = withTimeoutOrNull(ATTEMPT_TIMEOUT_MS) { httpClient.exchange(request).awaitSingle() }
             when {
@@ -113,4 +128,5 @@ data class DeliveryResult(
     val attempts: Int,
     val httpStatus: Int? = null,
     val error: String? = null,
+    val payload: String? = null,
 )
