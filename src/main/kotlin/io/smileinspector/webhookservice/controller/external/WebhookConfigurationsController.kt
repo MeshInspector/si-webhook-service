@@ -7,6 +7,7 @@ import io.micronaut.http.annotation.Consumes
 import io.micronaut.http.annotation.Controller
 import io.micronaut.http.annotation.Delete
 import io.micronaut.http.annotation.Get
+import io.micronaut.http.annotation.Post
 import io.micronaut.http.annotation.Produces
 import io.micronaut.http.annotation.Put
 import io.micronaut.http.annotation.Status
@@ -17,6 +18,7 @@ import io.smileinspector.webhookservice.dto.SaveWebhookConfigurationRequestDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationListResponseDto
 import io.smileinspector.webhookservice.dto.WebhookEventTypesResponseDto
+import io.smileinspector.webhookservice.dto.WebhookTestResultDto
 import io.smileinspector.webhookservice.service.WebhookConfigurationsService
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -70,6 +72,18 @@ open class WebhookConfigurationsController(
         @Valid @Body request: SaveWebhookConfigurationRequestDto,
     ): WebhookConfigurationDto =
         webhookConfigurationsService.save(eventType, request.url)
+
+    @Post("/{eventType}/test")
+    @PermissionsAllowed(Permission.ROOT_ADMIN, Permission.MANAGE_WEBHOOK_CONFIGURATIONS)
+    @Operation(
+        summary = "Send test event",
+        description = "Sends a sample event of the type to the configured webhook once, with the header " +
+            "`X-Webhook-Test: true`, and returns how the endpoint answered. The test is not saved to the delivery history.",
+    )
+    @Consumes(MediaType.ALL)
+    @Produces(MediaType.APPLICATION_JSON)
+    open suspend fun sendTest(eventType: String): WebhookTestResultDto =
+        webhookConfigurationsService.sendTest(eventType)
 
     @Delete("/{eventType}")
     @PermissionsAllowed(Permission.ROOT_ADMIN, Permission.MANAGE_WEBHOOK_CONFIGURATIONS)

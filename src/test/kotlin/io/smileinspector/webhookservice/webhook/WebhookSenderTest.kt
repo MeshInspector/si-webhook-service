@@ -97,6 +97,24 @@ class WebhookSenderTest(
             data?.get("comment")?.stringValue shouldBe "Fix the bite"
         }
 
+        "sends a test event once with the test header" {
+            receiver.respondWith(HttpStatus.INTERNAL_SERVER_ERROR)
+
+            val result = sender.send(configuration(), event, test = true)
+
+            result.status shouldBe WebhookDeliveryStatus.FAILED
+            result.attempts shouldBe 1
+            result.httpStatus shouldBe 500
+            receiver.received shouldHaveSize 1
+            receiver.received.first().test shouldBe "true"
+        }
+
+        "does not mark regular events as test" {
+            sender.send(configuration(), event)
+
+            receiver.received.first().test shouldBe null
+        }
+
         "retries server errors until the endpoint succeeds" {
             receiver.respondWith(HttpStatus.INTERNAL_SERVER_ERROR, HttpStatus.SERVICE_UNAVAILABLE)
 

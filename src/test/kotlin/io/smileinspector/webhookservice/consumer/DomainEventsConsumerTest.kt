@@ -48,6 +48,7 @@ class DomainEventsConsumerTest : StringSpec({
         heartbeatInterval: Duration = Duration.ofSeconds(20),
     ) = DomainEventsConsumer(
         sqsClient, processor, scope, QUEUE_URL, maxConcurrency, heartbeatInterval, Duration.ofSeconds(60),
+        "webhook-api", "test",
     )
 
     fun deletedReceiptHandles(): List<String> {

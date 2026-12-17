@@ -43,7 +43,7 @@ open class WebhookEventHandler(
 
         val configuration = repository.find(event.accountUid, type)
         if (configuration == null) {
-            logger.debug { "No $type webhook for account ${event.accountUid}" }
+            logger.info { "Skipping $type event ${event.eventId}: no webhook for account ${event.accountUid}" }
             return
         }
         val startedAt = Instant.now()

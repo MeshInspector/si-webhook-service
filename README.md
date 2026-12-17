@@ -65,7 +65,9 @@ a slow endpoint only delays its own events. While a received batch of one accoun
 unfinished messages invisible (heartbeat every 20s). A message that fails on our side stops its account until it is
 redelivered or moved to the DLQ.
 Each delivery to an account webhook (status, attempts, HTTP status, error) is saved to the `webhook-deliveries` table
-for 30 days; root admins read it through the private `GET /v1/webhook-configurations/deliveries?accountUid=`.
+for 30 days and is read through `GET /v1/webhook-configurations/deliveries` (the current account; root admins can pass
+`accountUid`). `POST /v1/webhook-configurations/{eventType}/test` sends a sample event once with `X-Webhook-Test: true`
+and returns how the endpoint answered; it is not saved to the history.
 A failed delivery is not retried later.
 Event types are routed to a `DomainEventHandler` through a map in `DomainEventProcessor`; other services subscribe to the bus with their own
 rule and queue.

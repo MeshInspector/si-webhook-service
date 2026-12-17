@@ -23,6 +23,7 @@ import java.net.URISyntaxException
 private val logger = KotlinLogging.logger {}
 
 const val WEBHOOK_EVENT_ID_HEADER = "X-Webhook-Event-Id"
+const val WEBHOOK_TEST_HEADER = "X-Webhook-Test"
 private val RETRY_DELAYS_MS = listOf(100L, 200L, 500L)
 private const val ATTEMPT_TIMEOUT_MS = 5000L
 
@@ -32,7 +33,7 @@ open class WebhookSender(
     private val urlValidator: WebhookUrlValidator,
 ) {
 
-    open suspend fun send(configuration: WebhookConfiguration, event: AccountAwareEvent): DeliveryResult {
+    open suspend fun send(configuration: WebhookConfiguration, event: AccountAwareEvent, test: Boolean = false): DeliveryResult {
         val host = hostOf(configuration.url)
         try {
             urlValidator.validate(configuration.url)
@@ -44,9 +45,9 @@ open class WebhookSender(
 
         var attempt = 0
         while (true) {
-            val failure = deliver(configuration, event, payload)
+            val failure = deliver(configuration, event, payload, test)
                 ?: return DeliveryResult(WebhookDeliveryStatus.DELIVERED, attempts = attempt + 1)
-            if (!failure.retryable || attempt == RETRY_DELAYS_MS.size) {
+            if (test || !failure.retryable || attempt == RETRY_DELAYS_MS.size) {
                 logger.error { "Webhook ${configuration.eventType} delivery to $host failed after ${attempt + 1} attempts: ${failure.reason}" }
                 return DeliveryResult(WebhookDeliveryStatus.FAILED, attempt + 1, failure.httpStatus, failure.reason)
             }
@@ -59,11 +60,13 @@ open class WebhookSender(
         configuration: WebhookConfiguration,
         event: AccountAwareEvent,
         payload: WebhookPayloadDto,
+        test: Boolean,
     ): DeliveryFailure? =
         try {
             val request = HttpRequest.POST(configuration.url, payload)
                 .bearerAuth(configuration.token)
                 .header(WEBHOOK_EVENT_ID_HEADER, event.eventId.toString())
+                .apply { if (test) header(WEBHOOK_TEST_HEADER, "true") }
             val response = withTimeoutOrNull(ATTEMPT_TIMEOUT_MS) { httpClient.exchange(request).awaitSingle() }
             when {
                 response == null -> DeliveryFailure("timed out after $ATTEMPT_TIMEOUT_MS ms", retryable = true)

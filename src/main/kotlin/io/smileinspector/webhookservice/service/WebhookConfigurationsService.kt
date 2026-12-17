@@ -5,6 +5,7 @@ import io.smileinspector.webhookservice.dto.WebhookConfigurationDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationSummaryDto
 import io.smileinspector.webhookservice.dto.WebhookDeliveryDto
 import io.smileinspector.webhookservice.dto.WebhookDeliveryListResponseDto
+import io.smileinspector.webhookservice.dto.WebhookTestResultDto
 import io.smileinspector.webhookservice.entity.WebhookConfiguration
 import io.smileinspector.webhookservice.entity.WebhookDelivery
 import io.smileinspector.webhookservice.entity.WebhookDeliveryStatus
@@ -12,7 +13,10 @@ import io.smileinspector.webhookservice.entity.WebhookEventType
 import io.smileinspector.webhookservice.exception.ObjectNotFoundException
 import io.smileinspector.webhookservice.repository.WebhookConfigurationsRepository
 import io.smileinspector.webhookservice.repository.WebhookDeliveriesRepository
+import io.smileinspector.webhookservice.webhook.WebhookSender
 import io.smileinspector.webhookservice.webhook.WebhookUrlValidator
+import io.smileinspector.webhookservice.webhook.testEvent
+import java.time.Duration
 import jakarta.inject.Singleton
 import java.time.Instant
 import java.util.UUID
@@ -26,6 +30,7 @@ open class WebhookConfigurationsService(
     private val deliveriesRepository: WebhookDeliveriesRepository,
     private val userSecurityContext: UserSecurityContext,
     private val urlValidator: WebhookUrlValidator,
+    private val sender: WebhookSender,
 ) {
 
     fun getEventTypes(): List<String> = WebhookEventType.entries.map { it.name }
@@ -95,6 +100,23 @@ open class WebhookConfigurationsService(
         return WebhookDeliveryListResponseDto(
             items = page.map { it.toDto() },
             nextCursor = if (found.size > pageSize) page.last().deliveryId else null,
+        )
+    }
+
+    open suspend fun sendTest(
+        eventType: String,
+        accountUid: UUID = userSecurityContext.getAccountUid(),
+    ): WebhookTestResultDto {
+        val type = parseEventType(eventType)
+        val configuration = findOrThrow(accountUid, type)
+        val startedAt = Instant.now()
+        val result = sender.send(configuration, testEvent(type, accountUid), test = true)
+        return WebhookTestResultDto(
+            status = result.status.name,
+            attempts = result.attempts,
+            httpStatus = result.httpStatus,
+            error = result.error,
+            durationMs = Duration.between(startedAt, Instant.now()).toMillis(),
         )
     }
 
