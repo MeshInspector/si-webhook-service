@@ -44,7 +44,7 @@ open class WebhookConfigurationsController(
     )
     @Produces(MediaType.APPLICATION_JSON)
     open suspend fun list(): WebhookConfigurationListResponseDto =
-        WebhookConfigurationListResponseDto(webhookConfigurationsService.findForCurrentAccount())
+        WebhookConfigurationListResponseDto(webhookConfigurationsService.findByAccount())
 
     @Get("/{eventType}")
     @PermissionsAllowed(Permission.ROOT_ADMIN, Permission.MANAGE_WEBHOOK_CONFIGURATIONS)

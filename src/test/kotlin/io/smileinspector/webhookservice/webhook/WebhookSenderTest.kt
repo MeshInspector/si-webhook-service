@@ -15,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.smileinspector.webhookservice.entity.WebhookConfiguration
+import io.smileinspector.webhookservice.entity.WebhookDeliveryStatus
 import io.smileinspector.webhookservice.event.CaseStatusChangedData
 import io.smileinspector.webhookservice.event.CaseStatusChangedEvent
 import io.smileinspector.webhookservice.event.RevisionRejectedData
@@ -56,7 +57,7 @@ class WebhookSenderTest(
         }
 
         "posts the event with the webhook token and event id" {
-            sender.send(configuration(), event) shouldBe true
+            sender.send(configuration(), event).status shouldBe WebhookDeliveryStatus.DELIVERED
 
             val webhook = receiver.received.single()
             webhook.authorization shouldBe "Bearer whk-TOKEN"
@@ -87,7 +88,7 @@ class WebhookSenderTest(
                 ),
             )
 
-            sender.send(configuration().copy(eventType = "REVISION_REJECTED"), rejected) shouldBe true
+            sender.send(configuration().copy(eventType = "REVISION_REJECTED"), rejected).status shouldBe WebhookDeliveryStatus.DELIVERED
 
             val data = jsonMapper.readValue(receiver.received.single().body, JsonNode::class.java).get("data")
             data?.get("revisionUid")?.stringValue shouldBe "rev-1"
@@ -99,7 +100,7 @@ class WebhookSenderTest(
         "retries server errors until the endpoint succeeds" {
             receiver.respondWith(HttpStatus.INTERNAL_SERVER_ERROR, HttpStatus.SERVICE_UNAVAILABLE)
 
-            sender.send(configuration(), event) shouldBe true
+            sender.send(configuration(), event).status shouldBe WebhookDeliveryStatus.DELIVERED
 
             receiver.received shouldHaveSize 3
         }
@@ -107,15 +108,18 @@ class WebhookSenderTest(
         "gives up after three retries" {
             receiver.respondWith(*Array(10) { HttpStatus.INTERNAL_SERVER_ERROR })
 
-            sender.send(configuration(), event) shouldBe false
+            val result = sender.send(configuration(), event)
 
+            result.status shouldBe WebhookDeliveryStatus.FAILED
+            result.attempts shouldBe 4
+            result.httpStatus shouldBe 500
             receiver.received shouldHaveSize 4
         }
 
         "retries too many requests" {
             receiver.respondWith(HttpStatus.TOO_MANY_REQUESTS)
 
-            sender.send(configuration(), event) shouldBe true
+            sender.send(configuration(), event).status shouldBe WebhookDeliveryStatus.DELIVERED
 
             receiver.received shouldHaveSize 2
         }
@@ -123,13 +127,14 @@ class WebhookSenderTest(
         "does not retry client errors" {
             receiver.respondWith(HttpStatus.BAD_REQUEST)
 
-            sender.send(configuration(), event) shouldBe false
+            sender.send(configuration(), event) shouldBe
+                DeliveryResult(WebhookDeliveryStatus.FAILED, attempts = 1, httpStatus = 400, error = "HTTP 400")
 
             receiver.received shouldHaveSize 1
         }
 
         "treats an unusable url as a failed delivery" {
-            sender.send(configuration().copy(url = "https://exa mple.com/hook"), event) shouldBe false
+            sender.send(configuration().copy(url = "https://exa mple.com/hook"), event).status shouldBe WebhookDeliveryStatus.FAILED
 
             receiver.received shouldHaveSize 0
         }
@@ -137,7 +142,8 @@ class WebhookSenderTest(
         "validates the url before sending and skips rejected urls" {
             coEvery { urlValidator.validate(any()) } throws IllegalArgumentException("URL host is not allowed")
 
-            sender.send(configuration(), event) shouldBe false
+            sender.send(configuration(), event) shouldBe
+                DeliveryResult(WebhookDeliveryStatus.REJECTED, attempts = 0, error = "URL host is not allowed")
 
             coVerify { urlValidator.validate(configuration().url) }
             receiver.received shouldHaveSize 0
@@ -146,7 +152,7 @@ class WebhookSenderTest(
         "does not retry responses larger than the allowed content length" {
             receiver.responseBody = "a".repeat(100 * 1024)
 
-            sender.send(configuration(), event) shouldBe false
+            sender.send(configuration(), event).status shouldBe WebhookDeliveryStatus.FAILED
 
             receiver.received shouldHaveSize 1
         }
@@ -154,7 +160,7 @@ class WebhookSenderTest(
         "treats redirects as a failed delivery" {
             receiver.respondWith(HttpStatus.FOUND)
 
-            sender.send(configuration(), event) shouldBe false
+            sender.send(configuration(), event).status shouldBe WebhookDeliveryStatus.FAILED
 
             receiver.received shouldHaveSize 1
         }
