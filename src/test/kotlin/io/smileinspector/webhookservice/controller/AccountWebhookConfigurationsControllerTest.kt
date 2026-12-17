@@ -67,7 +67,7 @@ class AccountWebhookConfigurationsControllerTest(
 
     private fun deliveries(query: String): WebhookDeliveryListResponseDto =
         client.toBlocking().retrieve(
-            HttpRequest.GET<Any>("$basePath/deliveries?accountUid=$targetAccountUid&$query"),
+            HttpRequest.GET<Any>("/v1/webhook-configurations/deliveries?accountUid=$targetAccountUid&$query"),
             WebhookDeliveryListResponseDto::class.java,
         )
 

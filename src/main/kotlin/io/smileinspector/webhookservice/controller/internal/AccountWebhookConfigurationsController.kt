@@ -17,7 +17,6 @@ import io.smileinspector.webhookservice.auth.permission.Permission
 import io.smileinspector.webhookservice.dto.SaveWebhookConfigurationRequestDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationListResponseDto
-import io.smileinspector.webhookservice.dto.WebhookDeliveryListResponseDto
 import io.smileinspector.webhookservice.service.WebhookConfigurationsService
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -37,21 +36,6 @@ open class AccountWebhookConfigurationsController(
     @Produces(MediaType.APPLICATION_JSON)
     open suspend fun list(@QueryValue accountUid: UUID): WebhookConfigurationListResponseDto =
         WebhookConfigurationListResponseDto(webhookConfigurationsService.findByAccount(accountUid))
-
-    @Get("/deliveries")
-    @Operation(
-        summary = "List webhook deliveries of an account",
-        description = "Delivery attempts, newest first. Pass `nextCursor` of a page as `cursor` to get the next page.",
-    )
-    @Produces(MediaType.APPLICATION_JSON)
-    open suspend fun listDeliveries(
-        @QueryValue accountUid: UUID,
-        @QueryValue eventType: String?,
-        @QueryValue status: String?,
-        @QueryValue cursor: String?,
-        @QueryValue(defaultValue = "50") limit: Int,
-    ): WebhookDeliveryListResponseDto =
-        webhookConfigurationsService.findDeliveries(accountUid, eventType, status, cursor, limit)
 
     @Get("/{eventType}")
     @Operation(

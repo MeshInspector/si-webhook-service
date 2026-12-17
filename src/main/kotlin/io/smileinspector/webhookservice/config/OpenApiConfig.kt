@@ -41,6 +41,7 @@ private const val API_DESCRIPTION =
         tags = [
             Tag(name = "Webhook Configurations", description = "Webhook endpoints configured per event type"),
             Tag(name = "Account Webhook Configurations", description = "Root admin access to webhooks of any account"),
+            Tag(name = "Webhook Deliveries", description = "Delivery history of account webhooks"),
         ]
     )
 )
