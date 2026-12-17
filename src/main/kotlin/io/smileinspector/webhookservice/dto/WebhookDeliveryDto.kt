@@ -4,6 +4,7 @@ import io.micronaut.serde.annotation.Serdeable
 
 @Serdeable
 data class WebhookDeliveryDto(
+    val deliveryId: String,
     val eventId: String,
     val eventType: String,
     val url: String,
@@ -13,4 +14,5 @@ data class WebhookDeliveryDto(
     val error: String?,
     val durationMs: Long,
     val createdAt: String,
+    val resendable: Boolean,
 )

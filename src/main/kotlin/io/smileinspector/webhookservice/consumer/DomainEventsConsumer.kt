@@ -36,6 +36,8 @@ private const val WAIT_TIME_SECONDS = 20
 private const val RECEIVE_ERROR_PAUSE_MS = 1000L
 private const val KEY_MESSAGE_ID = "sqs.message.id"
 private const val KEY_MESSAGE_GROUP_ID = "sqs.message.group.id"
+private const val KEY_SERVICE_NAME = "service.name"
+private const val KEY_ENVIRONMENT = "environment"
 
 @Singleton
 @Requires(notEnv = [Environment.TEST])
@@ -48,6 +50,8 @@ class DomainEventsConsumer(
     @Property(name = "domain-events.max-concurrency") maxConcurrency: Int,
     @Property(name = "domain-events.heartbeat-interval") private val heartbeatInterval: Duration,
     @Property(name = "domain-events.visibility-timeout") private val visibilityTimeout: Duration,
+    @Property(name = "application.metadata.service-name") private val serviceName: String,
+    @Property(name = "application.metadata.environment") private val environment: String,
 ) : ApplicationEventListener<StartupEvent> {
 
     private val slots = Semaphore(maxConcurrency)
@@ -152,7 +156,10 @@ class DomainEventsConsumer(
 
     private fun Message.groupId(): String = attributes()[MessageSystemAttributeName.MESSAGE_GROUP_ID] ?: messageId()
 
+    // Same keys as MdcServerFilter sets for requests: alerts filter logs by context.environment
     private fun mdcOf(message: Message) = mapOf(
+        KEY_SERVICE_NAME to serviceName,
+        KEY_ENVIRONMENT to environment,
         KEY_MESSAGE_ID to message.messageId(),
         KEY_MESSAGE_GROUP_ID to message.groupId(),
     )

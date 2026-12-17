@@ -46,4 +46,7 @@ data class WebhookDelivery(
 
     @get:DynamoDbAttribute("expiresAt")
     var expiresAt: Long = 0,
+
+    @get:DynamoDbAttribute("payload")
+    var payload: String? = null,
 )

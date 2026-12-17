@@ -82,7 +82,7 @@ class WebhookEventHandlerTest : StringSpec({
         val saved = slot<WebhookDelivery>()
         coEvery { repository.find(accountUid, WebhookEventType.REVISION_APPROVED) } returns configuration
         coEvery { sender.send(configuration, event) } returns
-            DeliveryResult(WebhookDeliveryStatus.FAILED, attempts = 4, httpStatus = 503, error = "HTTP 503")
+            DeliveryResult(WebhookDeliveryStatus.FAILED, attempts = 4, httpStatus = 503, error = "HTTP 503", payload = "{}")
         coEvery { deliveriesRepository.save(capture(saved)) } returns Unit
 
         handler.handle(event)
@@ -98,6 +98,7 @@ class WebhookEventHandlerTest : StringSpec({
             attempts shouldBe 4
             httpStatus shouldBe 503
             error shouldBe "HTTP 503"
+            payload shouldBe "{}"
             expiresAt shouldBe Instant.parse(createdAt).plus(Duration.ofDays(30)).epochSecond
         }
     }

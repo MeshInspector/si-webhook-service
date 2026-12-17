@@ -17,6 +17,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 private val logger = KotlinLogging.logger {}
 
@@ -43,7 +44,7 @@ open class WebhookEventHandler(
 
         val configuration = repository.find(event.accountUid, type)
         if (configuration == null) {
-            logger.debug { "No $type webhook for account ${event.accountUid}" }
+            logger.info { "Skipping $type event ${event.eventId}: no webhook for account ${event.accountUid}" }
             return
         }
         val startedAt = Instant.now()
@@ -51,21 +52,28 @@ open class WebhookEventHandler(
         if (result.status == WebhookDeliveryStatus.DELIVERED) {
             logger.info { "Delivered $type webhook for account ${event.accountUid}" }
         }
-        record(configuration, event, result, startedAt)
+        record(configuration, event.eventId, result, startedAt)
+    }
+
+    open suspend fun resend(configuration: WebhookConfiguration, eventId: UUID, payload: String): WebhookDelivery {
+        val startedAt = Instant.now()
+        val result = sender.resend(configuration, eventId, payload)
+        logger.info { "Resent ${configuration.eventType} event $eventId for account ${configuration.accountUid}: ${result.status}" }
+        return record(configuration, eventId, result, startedAt)
     }
 
     // A failed write must not fail the message, or SQS redelivers it and the webhook is sent again.
     private suspend fun record(
         configuration: WebhookConfiguration,
-        event: AccountAwareEvent,
+        eventId: UUID,
         result: DeliveryResult,
         startedAt: Instant,
-    ) {
+    ): WebhookDelivery {
         val createdAt = DELIVERY_TIME_FORMAT.format(startedAt)
         val delivery = WebhookDelivery(
             accountUid = configuration.accountUid,
-            deliveryId = "$createdAt#${event.eventId}",
-            eventId = event.eventId.toString(),
+            deliveryId = "$createdAt#$eventId",
+            eventId = eventId.toString(),
             eventType = configuration.eventType,
             url = configuration.url,
             status = result.status.name,
@@ -75,6 +83,7 @@ open class WebhookEventHandler(
             durationMs = Duration.between(startedAt, Instant.now()).toMillis(),
             createdAt = createdAt,
             expiresAt = startedAt.plus(retention).epochSecond,
+            payload = result.payload,
         )
         try {
             deliveriesRepository.save(delivery)
@@ -83,5 +92,6 @@ open class WebhookEventHandler(
         } catch (e: Exception) {
             logger.error(e) { "Failed to record ${configuration.eventType} delivery for account ${configuration.accountUid}" }
         }
+        return delivery
     }
 }

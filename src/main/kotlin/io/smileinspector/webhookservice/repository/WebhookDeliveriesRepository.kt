@@ -30,6 +30,9 @@ class WebhookDeliveriesRepository(
         table.putItem(delivery).await()
     }
 
+    suspend fun find(accountUid: UUID, deliveryId: String): WebhookDelivery? =
+        table.getItem(Key.builder().partitionValue(accountUid.toString()).sortValue(deliveryId).build()).await()
+
     suspend fun findByAccountUid(
         accountUid: UUID,
         eventType: String?,

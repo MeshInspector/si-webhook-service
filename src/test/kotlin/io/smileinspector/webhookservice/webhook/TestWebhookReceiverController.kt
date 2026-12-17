@@ -10,7 +10,7 @@ import io.micronaut.http.annotation.Controller
 import io.micronaut.http.annotation.Post
 import java.util.concurrent.ConcurrentLinkedQueue
 
-data class ReceivedWebhook(val authorization: String?, val eventId: String?, val body: String)
+data class ReceivedWebhook(val authorization: String?, val eventId: String?, val body: String, val test: String? = null)
 
 @Requires(env = ["test"])
 @Controller("/test-webhook")
@@ -38,6 +38,7 @@ class TestWebhookReceiverController {
                 authorization = request.headers[HttpHeaders.AUTHORIZATION],
                 eventId = request.headers[WEBHOOK_EVENT_ID_HEADER],
                 body = body,
+                test = request.headers[WEBHOOK_TEST_HEADER],
             )
         )
         val response = HttpResponse.status<Any>(responses.poll() ?: HttpStatus.OK)

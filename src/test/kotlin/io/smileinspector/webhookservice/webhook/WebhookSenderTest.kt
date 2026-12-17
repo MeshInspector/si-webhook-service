@@ -31,7 +31,7 @@ class WebhookSenderTest(
 ) : StringSpec() {
 
     private val urlValidator = mockk<WebhookUrlValidator>(relaxed = true)
-    private val sender = WebhookSender(httpClient, urlValidator)
+    private val sender = WebhookSender(httpClient, urlValidator, jsonMapper)
 
     private val accountUid = UUID.fromString("00000000-0000-0000-0000-000000000002")
 
@@ -57,7 +57,9 @@ class WebhookSenderTest(
         }
 
         "posts the event with the webhook token and event id" {
-            sender.send(configuration(), event).status shouldBe WebhookDeliveryStatus.DELIVERED
+            val result = sender.send(configuration(), event)
+            result.status shouldBe WebhookDeliveryStatus.DELIVERED
+            result.httpStatus shouldBe 200
 
             val webhook = receiver.received.single()
             webhook.authorization shouldBe "Bearer whk-TOKEN"
@@ -97,6 +99,34 @@ class WebhookSenderTest(
             data?.get("comment")?.stringValue shouldBe "Fix the bite"
         }
 
+        "resends a saved payload as is" {
+            val payload = sender.send(configuration(), event).payload!!
+
+            sender.resend(configuration(), event.eventId, payload).status shouldBe WebhookDeliveryStatus.DELIVERED
+
+            receiver.received shouldHaveSize 2
+            receiver.received.last().body shouldBe payload
+            receiver.received.last().eventId shouldBe "00000000-0000-0000-0000-00000000000a"
+        }
+
+        "sends a test event once with the test header" {
+            receiver.respondWith(HttpStatus.INTERNAL_SERVER_ERROR)
+
+            val result = sender.send(configuration(), event, test = true)
+
+            result.status shouldBe WebhookDeliveryStatus.FAILED
+            result.attempts shouldBe 1
+            result.httpStatus shouldBe 500
+            receiver.received shouldHaveSize 1
+            receiver.received.first().test shouldBe "true"
+        }
+
+        "does not mark regular events as test" {
+            sender.send(configuration(), event)
+
+            receiver.received.first().test shouldBe null
+        }
+
         "retries server errors until the endpoint succeeds" {
             receiver.respondWith(HttpStatus.INTERNAL_SERVER_ERROR, HttpStatus.SERVICE_UNAVAILABLE)
 
@@ -127,7 +157,7 @@ class WebhookSenderTest(
         "does not retry client errors" {
             receiver.respondWith(HttpStatus.BAD_REQUEST)
 
-            sender.send(configuration(), event) shouldBe
+            sender.send(configuration(), event).copy(payload = null) shouldBe
                 DeliveryResult(WebhookDeliveryStatus.FAILED, attempts = 1, httpStatus = 400, error = "HTTP 400")
 
             receiver.received shouldHaveSize 1
@@ -142,7 +172,7 @@ class WebhookSenderTest(
         "validates the url before sending and skips rejected urls" {
             coEvery { urlValidator.validate(any()) } throws IllegalArgumentException("URL host is not allowed")
 
-            sender.send(configuration(), event) shouldBe
+            sender.send(configuration(), event).copy(payload = null) shouldBe
                 DeliveryResult(WebhookDeliveryStatus.REJECTED, attempts = 0, error = "URL host is not allowed")
 
             coVerify { urlValidator.validate(configuration().url) }

@@ -5,6 +5,7 @@ import io.smileinspector.webhookservice.dto.WebhookConfigurationDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationSummaryDto
 import io.smileinspector.webhookservice.dto.WebhookDeliveryDto
 import io.smileinspector.webhookservice.dto.WebhookDeliveryListResponseDto
+import io.smileinspector.webhookservice.dto.WebhookTestResultDto
 import io.smileinspector.webhookservice.entity.WebhookConfiguration
 import io.smileinspector.webhookservice.entity.WebhookDelivery
 import io.smileinspector.webhookservice.entity.WebhookDeliveryStatus
@@ -12,7 +13,11 @@ import io.smileinspector.webhookservice.entity.WebhookEventType
 import io.smileinspector.webhookservice.exception.ObjectNotFoundException
 import io.smileinspector.webhookservice.repository.WebhookConfigurationsRepository
 import io.smileinspector.webhookservice.repository.WebhookDeliveriesRepository
+import io.smileinspector.webhookservice.webhook.WebhookEventHandler
+import io.smileinspector.webhookservice.webhook.WebhookSender
 import io.smileinspector.webhookservice.webhook.WebhookUrlValidator
+import io.smileinspector.webhookservice.webhook.testEvent
+import java.time.Duration
 import jakarta.inject.Singleton
 import java.time.Instant
 import java.util.UUID
@@ -26,6 +31,8 @@ open class WebhookConfigurationsService(
     private val deliveriesRepository: WebhookDeliveriesRepository,
     private val userSecurityContext: UserSecurityContext,
     private val urlValidator: WebhookUrlValidator,
+    private val sender: WebhookSender,
+    private val eventHandler: WebhookEventHandler,
 ) {
 
     fun getEventTypes(): List<String> = WebhookEventType.entries.map { it.name }
@@ -98,6 +105,32 @@ open class WebhookConfigurationsService(
         )
     }
 
+    open suspend fun sendTest(
+        eventType: String,
+        accountUid: UUID = userSecurityContext.getAccountUid(),
+    ): WebhookTestResultDto {
+        val type = parseEventType(eventType)
+        val configuration = findOrThrow(accountUid, type)
+        val startedAt = Instant.now()
+        val result = sender.send(configuration, testEvent(type, accountUid), test = true)
+        return WebhookTestResultDto(
+            status = result.status.name,
+            attempts = result.attempts,
+            httpStatus = result.httpStatus,
+            error = result.error,
+            durationMs = Duration.between(startedAt, Instant.now()).toMillis(),
+        )
+    }
+
+    open suspend fun resendDelivery(accountUid: UUID, deliveryId: String): WebhookDeliveryDto {
+        val delivery = deliveriesRepository.find(accountUid, deliveryId)
+            ?: throw ObjectNotFoundException("Webhook delivery not found: $deliveryId")
+        val payload = delivery.payload
+            ?: throw IllegalArgumentException("Webhook delivery $deliveryId has no saved event to resend")
+        val configuration = findOrThrow(accountUid, parseEventType(delivery.eventType))
+        return eventHandler.resend(configuration, UUID.fromString(delivery.eventId), payload).toDto()
+    }
+
     private suspend fun findOrThrow(accountUid: UUID, type: WebhookEventType): WebhookConfiguration =
         repository.find(accountUid, type) ?: throw ObjectNotFoundException("Webhook configuration not found: $type")
 
@@ -137,6 +170,7 @@ open class WebhookConfigurationsService(
     )
 
     private fun WebhookDelivery.toDto() = WebhookDeliveryDto(
+        deliveryId = deliveryId,
         eventId = eventId,
         eventType = eventType,
         url = url,
@@ -146,5 +180,6 @@ open class WebhookConfigurationsService(
         error = error,
         durationMs = durationMs,
         createdAt = createdAt,
+        resendable = payload != null,
     )
 }

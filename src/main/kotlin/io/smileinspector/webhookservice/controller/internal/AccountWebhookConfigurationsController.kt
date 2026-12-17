@@ -7,6 +7,7 @@ import io.micronaut.http.annotation.Consumes
 import io.micronaut.http.annotation.Controller
 import io.micronaut.http.annotation.Delete
 import io.micronaut.http.annotation.Get
+import io.micronaut.http.annotation.Post
 import io.micronaut.http.annotation.Produces
 import io.micronaut.http.annotation.Put
 import io.micronaut.http.annotation.QueryValue
@@ -17,6 +18,8 @@ import io.smileinspector.webhookservice.auth.permission.Permission
 import io.smileinspector.webhookservice.dto.SaveWebhookConfigurationRequestDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationListResponseDto
+import io.smileinspector.webhookservice.dto.WebhookDeliveryDto
+import io.smileinspector.webhookservice.dto.WebhookTestResultDto
 import io.smileinspector.webhookservice.service.WebhookConfigurationsService
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -60,6 +63,28 @@ open class AccountWebhookConfigurationsController(
         @Valid @Body request: SaveWebhookConfigurationRequestDto,
     ): WebhookConfigurationDto =
         webhookConfigurationsService.save(eventType, request.url, accountUid)
+
+    @Post("/{eventType}/test")
+    @Operation(
+        summary = "Send test event to a webhook of an account",
+        description = "Sends a sample event of the type once, with the header `X-Webhook-Test: true`. " +
+            "Not saved to the delivery history.",
+    )
+    @Consumes(MediaType.ALL)
+    @Produces(MediaType.APPLICATION_JSON)
+    open suspend fun sendTest(eventType: String, @QueryValue accountUid: UUID): WebhookTestResultDto =
+        webhookConfigurationsService.sendTest(eventType, accountUid)
+
+    @Post("/deliveries/resend")
+    @Operation(
+        summary = "Resend a webhook delivery of an account",
+        description = "Sends the saved event of the delivery again to the current webhook of its event type, " +
+            "with the same `X-Webhook-Event-Id`. The result is saved to the delivery history as a new delivery.",
+    )
+    @Consumes(MediaType.ALL)
+    @Produces(MediaType.APPLICATION_JSON)
+    open suspend fun resendDelivery(@QueryValue accountUid: UUID, @QueryValue deliveryId: String): WebhookDeliveryDto =
+        webhookConfigurationsService.resendDelivery(accountUid, deliveryId)
 
     @Delete("/{eventType}")
     @Operation(summary = "Delete webhook configuration of an account")

@@ -98,6 +98,7 @@ class AccountWebhookConfigurationsControllerTest(
             deliveriesTable.recreate()
             every { userSecurityContext.getCurrentUserUid() } returns adminUid
             every { userSecurityContext.getAccountUid() } returns adminAccountUid
+            every { userSecurityContext.hasRootPermission() } returns true
         }
 
         "PUT, GET and DELETE work on the account from the query" {
@@ -139,6 +140,24 @@ class AccountWebhookConfigurationsControllerTest(
             page.items.map { it.createdAt.substring(14, 16) } shouldContainExactly listOf("04")
             deliveries("eventType=CASE_CREATED&status=FAILED&cursor=${page.nextCursor}")
                 .items.map { it.createdAt.substring(14, 16) } shouldContainExactly listOf("01")
+        }
+
+        "GET deliveries without accountUid returns the current account" {
+            saveDelivery(1, "CASE_CREATED", "DELIVERED")
+            saveDelivery(2, "CASE_LOCKED", "FAILED", account = adminAccountUid)
+
+            val page = client.toBlocking().retrieve(
+                HttpRequest.GET<Any>("/v1/webhook-configurations/deliveries"),
+                WebhookDeliveryListResponseDto::class.java,
+            )
+
+            page.items.map { it.eventType } shouldContainExactly listOf("CASE_LOCKED")
+        }
+
+        "GET deliveries of another account is forbidden for non root users" {
+            every { userSecurityContext.hasRootPermission() } returns false
+
+            statusOf { deliveries("limit=1") } shouldBe HttpStatus.FORBIDDEN
         }
 
         "GET deliveries rejects unknown filters with 400" {
