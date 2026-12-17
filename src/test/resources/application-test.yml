@@ -17,3 +17,4 @@ aws:
 dynamodb:
   endpoint: ${DYNAMODB_ENDPOINT:`http://127.0.0.1:9000`}
   webhook-configurations-table-name: webhook-configurations-table-test
+  webhook-deliveries-table-name: webhook-deliveries-table-test

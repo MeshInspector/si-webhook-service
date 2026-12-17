@@ -82,6 +82,10 @@ webhooks:
 
 dynamodb:
   webhook-configurations-table-name: ${DYNAMODB_WEBHOOK_CONFIGURATIONS_TABLE_NAME:webhook-configurations-table-dev}
+  webhook-deliveries-table-name: ${DYNAMODB_WEBHOOK_DELIVERIES_TABLE_NAME:webhook-deliveries-table-dev}
+
+webhook-deliveries:
+  retention: 30d
 
 domain-events:
   queue-url: ${DOMAIN_EVENTS_QUEUE_URL:}

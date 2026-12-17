@@ -64,6 +64,9 @@ Events of one account are processed strictly in the order they reached the queue
 a slow endpoint only delays its own events. While a received batch of one account is processed, the consumer keeps its
 unfinished messages invisible (heartbeat every 20s). A message that fails on our side stops its account until it is
 redelivered or moved to the DLQ.
+Each delivery to an account webhook (status, attempts, HTTP status, error) is saved to the `webhook-deliveries` table
+for 30 days; root admins read it through the private `GET /v1/webhook-configurations/admin/deliveries?accountUid=`.
+A failed delivery is not retried later.
 Event types are routed to a `DomainEventHandler` through a map in `DomainEventProcessor`; other services subscribe to the bus with their own
 rule and queue.
 
@@ -74,6 +77,7 @@ Swagger: `/webhook-docs/public/`, `/webhook-docs/private/`.
 ```
 CLOUD_API_URL=https://api.dev.example.com \
 DYNAMODB_WEBHOOK_CONFIGURATIONS_TABLE_NAME=webhook-configurations-table-dev \
+DYNAMODB_WEBHOOK_DELIVERIES_TABLE_NAME=webhook-deliveries-table-dev \
 DOMAIN_EVENTS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/<account>/domain-events-webhook-service.fifo \
 ./gradlew run
 ```

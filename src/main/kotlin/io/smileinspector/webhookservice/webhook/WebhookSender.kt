@@ -10,6 +10,7 @@ import io.micronaut.http.client.exceptions.HttpClientException
 import io.micronaut.http.client.exceptions.HttpClientResponseException
 import io.smileinspector.webhookservice.dto.WebhookPayloadDto
 import io.smileinspector.webhookservice.entity.WebhookConfiguration
+import io.smileinspector.webhookservice.entity.WebhookDeliveryStatus
 import io.smileinspector.webhookservice.event.AccountAwareEvent
 import jakarta.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -31,22 +32,23 @@ open class WebhookSender(
     private val urlValidator: WebhookUrlValidator,
 ) {
 
-    open suspend fun send(configuration: WebhookConfiguration, event: AccountAwareEvent): Boolean {
+    open suspend fun send(configuration: WebhookConfiguration, event: AccountAwareEvent): DeliveryResult {
         val host = hostOf(configuration.url)
         try {
             urlValidator.validate(configuration.url)
         } catch (e: IllegalArgumentException) {
             logger.error { "Webhook ${configuration.eventType} for account ${configuration.accountUid} to $host rejected: ${e.message}" }
-            return false
+            return DeliveryResult(WebhookDeliveryStatus.REJECTED, attempts = 0, error = e.message)
         }
         val payload = payloadOf(configuration, event)
 
         var attempt = 0
         while (true) {
-            val failure = deliver(configuration, event, payload) ?: return true
+            val failure = deliver(configuration, event, payload)
+                ?: return DeliveryResult(WebhookDeliveryStatus.DELIVERED, attempts = attempt + 1)
             if (!failure.retryable || attempt == RETRY_DELAYS_MS.size) {
                 logger.error { "Webhook ${configuration.eventType} delivery to $host failed after ${attempt + 1} attempts: ${failure.reason}" }
-                return false
+                return DeliveryResult(WebhookDeliveryStatus.FAILED, attempt + 1, failure.httpStatus, failure.reason)
             }
             logger.warn { "Webhook ${configuration.eventType} delivery attempt ${attempt + 1} failed: ${failure.reason}" }
             delay(RETRY_DELAYS_MS[attempt++])
@@ -66,10 +68,10 @@ open class WebhookSender(
             when {
                 response == null -> DeliveryFailure("timed out after $ATTEMPT_TIMEOUT_MS ms", retryable = true)
                 response.status.code in 200..299 -> null
-                else -> DeliveryFailure("HTTP ${response.status.code}", retryable = false)
+                else -> DeliveryFailure("HTTP ${response.status.code}", retryable = false, response.status.code)
             }
         } catch (e: HttpClientResponseException) {
-            DeliveryFailure("HTTP ${e.status.code}", retryable = e.status.isRetryable())
+            DeliveryFailure("HTTP ${e.status.code}", retryable = e.status.isRetryable(), e.status.code)
         } catch (e: ContentLengthExceededException) {
             DeliveryFailure(e.message ?: e::class.simpleName.orEmpty(), retryable = false)
         } catch (e: HttpClientException) {
@@ -98,5 +100,12 @@ open class WebhookSender(
         data = event.data,
     )
 
-    private data class DeliveryFailure(val reason: String, val retryable: Boolean)
+    private data class DeliveryFailure(val reason: String, val retryable: Boolean, val httpStatus: Int? = null)
 }
+
+data class DeliveryResult(
+    val status: WebhookDeliveryStatus,
+    val attempts: Int,
+    val httpStatus: Int? = null,
+    val error: String? = null,
+)

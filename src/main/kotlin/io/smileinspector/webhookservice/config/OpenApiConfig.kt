@@ -38,7 +38,10 @@ private const val API_DESCRIPTION =
     info = OpenAPIDefinition(
         info = Info(title = "$API_TITLE (Private)", version = "1.0.0", description = API_DESCRIPTION),
         security = [SecurityRequirement(name = "BearerAuth")],
-        tags = [Tag(name = "Webhook Configurations", description = "Webhook endpoints configured per event type")]
+        tags = [
+            Tag(name = "Webhook Configurations", description = "Webhook endpoints configured per event type"),
+            Tag(name = "Account Webhook Configurations", description = "Root admin access to webhooks of any account"),
+        ]
     )
 )
 class OpenApiConfig

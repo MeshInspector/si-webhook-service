@@ -3,40 +3,55 @@ package io.smileinspector.webhookservice.service
 import io.smileinspector.webhookservice.auth.context.UserSecurityContext
 import io.smileinspector.webhookservice.dto.WebhookConfigurationDto
 import io.smileinspector.webhookservice.dto.WebhookConfigurationSummaryDto
+import io.smileinspector.webhookservice.dto.WebhookDeliveryDto
+import io.smileinspector.webhookservice.dto.WebhookDeliveryListResponseDto
 import io.smileinspector.webhookservice.entity.WebhookConfiguration
+import io.smileinspector.webhookservice.entity.WebhookDelivery
+import io.smileinspector.webhookservice.entity.WebhookDeliveryStatus
 import io.smileinspector.webhookservice.entity.WebhookEventType
 import io.smileinspector.webhookservice.exception.ObjectNotFoundException
 import io.smileinspector.webhookservice.repository.WebhookConfigurationsRepository
+import io.smileinspector.webhookservice.repository.WebhookDeliveriesRepository
 import io.smileinspector.webhookservice.webhook.WebhookUrlValidator
 import jakarta.inject.Singleton
 import java.time.Instant
 import java.util.UUID
 
 private const val WEBHOOK_TOKEN_PREFIX = "whk-"
+private const val MAX_DELIVERIES_PAGE_SIZE = 100
 
 @Singleton
 open class WebhookConfigurationsService(
     private val repository: WebhookConfigurationsRepository,
+    private val deliveriesRepository: WebhookDeliveriesRepository,
     private val userSecurityContext: UserSecurityContext,
     private val urlValidator: WebhookUrlValidator,
 ) {
 
     fun getEventTypes(): List<String> = WebhookEventType.entries.map { it.name }
 
-    open suspend fun findForCurrentAccount(): List<WebhookConfigurationSummaryDto> =
-        repository.findByAccountUid(userSecurityContext.getAccountUid())
+    open suspend fun findByAccount(
+        accountUid: UUID = userSecurityContext.getAccountUid(),
+    ): List<WebhookConfigurationSummaryDto> =
+        repository.findByAccountUid(accountUid)
             .sortedBy { WebhookEventType.valueOf(it.eventType).ordinal }
             .map { it.toSummaryDto() }
 
-    open suspend fun get(eventType: String): WebhookConfigurationDto {
+    open suspend fun get(
+        eventType: String,
+        accountUid: UUID = userSecurityContext.getAccountUid(),
+    ): WebhookConfigurationDto {
         val type = parseEventType(eventType)
-        return findOrThrow(userSecurityContext.getAccountUid(), type).toDto()
+        return findOrThrow(accountUid, type).toDto()
     }
 
-    open suspend fun save(eventType: String, url: String): WebhookConfigurationDto {
+    open suspend fun save(
+        eventType: String,
+        url: String,
+        accountUid: UUID = userSecurityContext.getAccountUid(),
+    ): WebhookConfigurationDto {
         val type = parseEventType(eventType)
         val validatedUrl = urlValidator.validate(url)
-        val accountUid = userSecurityContext.getAccountUid()
         val userUid = userSecurityContext.getCurrentUserUid().toString()
         val now = Instant.now().toString()
         val existing = repository.find(accountUid, type)
@@ -54,10 +69,33 @@ open class WebhookConfigurationsService(
         return repository.save(configuration).toDto()
     }
 
-    open suspend fun delete(eventType: String) {
+    open suspend fun delete(
+        eventType: String,
+        accountUid: UUID = userSecurityContext.getAccountUid(),
+    ) {
         val type = parseEventType(eventType)
-        repository.delete(userSecurityContext.getAccountUid(), type)
+        repository.delete(accountUid, type)
             ?: throw ObjectNotFoundException("Webhook configuration not found: $type")
+    }
+
+    open suspend fun findDeliveries(
+        accountUid: UUID,
+        eventType: String?,
+        status: String?,
+        cursor: String?,
+        limit: Int,
+    ): WebhookDeliveryListResponseDto {
+        val type = eventType?.let { parseEventType(it) }
+        val deliveryStatus = status?.let { parseDeliveryStatus(it) }
+        val pageSize = limit.coerceIn(1, MAX_DELIVERIES_PAGE_SIZE)
+        val found = deliveriesRepository.findByAccountUid(
+            accountUid, type?.name, deliveryStatus?.name, cursor, pageSize + 1,
+        )
+        val page = found.take(pageSize)
+        return WebhookDeliveryListResponseDto(
+            items = page.map { it.toDto() },
+            nextCursor = if (found.size > pageSize) page.last().deliveryId else null,
+        )
     }
 
     private suspend fun findOrThrow(accountUid: UUID, type: WebhookEventType): WebhookConfiguration =
@@ -67,6 +105,12 @@ open class WebhookConfigurationsService(
         WebhookEventType.entries.firstOrNull { it.name == raw }
             ?: throw IllegalArgumentException(
                 "Unknown webhook event type: $raw. Supported: ${getEventTypes().joinToString()}"
+            )
+
+    private fun parseDeliveryStatus(raw: String): WebhookDeliveryStatus =
+        WebhookDeliveryStatus.entries.firstOrNull { it.name == raw }
+            ?: throw IllegalArgumentException(
+                "Unknown delivery status: $raw. Supported: ${WebhookDeliveryStatus.entries.joinToString()}"
             )
 
     private fun generateToken(): String =
@@ -90,5 +134,17 @@ open class WebhookConfigurationsService(
         maskedToken = maskToken(token),
         createdAt = createdAt,
         updatedAt = updatedAt,
+    )
+
+    private fun WebhookDelivery.toDto() = WebhookDeliveryDto(
+        eventId = eventId,
+        eventType = eventType,
+        url = url,
+        status = status,
+        attempts = attempts,
+        httpStatus = httpStatus,
+        error = error,
+        durationMs = durationMs,
+        createdAt = createdAt,
     )
 }
