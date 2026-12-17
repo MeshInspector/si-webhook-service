@@ -57,7 +57,9 @@ class WebhookSenderTest(
         }
 
         "posts the event with the webhook token and event id" {
-            sender.send(configuration(), event).status shouldBe WebhookDeliveryStatus.DELIVERED
+            val result = sender.send(configuration(), event)
+            result.status shouldBe WebhookDeliveryStatus.DELIVERED
+            result.httpStatus shouldBe 200
 
             val webhook = receiver.received.single()
             webhook.authorization shouldBe "Bearer whk-TOKEN"

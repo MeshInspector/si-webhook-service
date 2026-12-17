@@ -46,7 +46,9 @@ open class WebhookSender(
         var attempt = 0
         while (true) {
             val failure = deliver(configuration, event, payload, test)
-                ?: return DeliveryResult(WebhookDeliveryStatus.DELIVERED, attempts = attempt + 1)
+            if (failure.reason == null) {
+                return DeliveryResult(WebhookDeliveryStatus.DELIVERED, attempt + 1, failure.httpStatus)
+            }
             if (test || !failure.retryable || attempt == RETRY_DELAYS_MS.size) {
                 logger.error { "Webhook ${configuration.eventType} delivery to $host failed after ${attempt + 1} attempts: ${failure.reason}" }
                 return DeliveryResult(WebhookDeliveryStatus.FAILED, attempt + 1, failure.httpStatus, failure.reason)
@@ -61,7 +63,7 @@ open class WebhookSender(
         event: AccountAwareEvent,
         payload: WebhookPayloadDto,
         test: Boolean,
-    ): DeliveryFailure? =
+    ): AttemptResult =
         try {
             val request = HttpRequest.POST(configuration.url, payload)
                 .bearerAuth(configuration.token)
@@ -69,20 +71,20 @@ open class WebhookSender(
                 .apply { if (test) header(WEBHOOK_TEST_HEADER, "true") }
             val response = withTimeoutOrNull(ATTEMPT_TIMEOUT_MS) { httpClient.exchange(request).awaitSingle() }
             when {
-                response == null -> DeliveryFailure("timed out after $ATTEMPT_TIMEOUT_MS ms", retryable = true)
-                response.status.code in 200..299 -> null
-                else -> DeliveryFailure("HTTP ${response.status.code}", retryable = false, response.status.code)
+                response == null -> AttemptResult("timed out after $ATTEMPT_TIMEOUT_MS ms", retryable = true)
+                response.status.code in 200..299 -> AttemptResult(httpStatus = response.status.code)
+                else -> AttemptResult("HTTP ${response.status.code}", retryable = false, response.status.code)
             }
         } catch (e: HttpClientResponseException) {
-            DeliveryFailure("HTTP ${e.status.code}", retryable = e.status.isRetryable(), e.status.code)
+            AttemptResult("HTTP ${e.status.code}", retryable = e.status.isRetryable(), e.status.code)
         } catch (e: ContentLengthExceededException) {
-            DeliveryFailure(e.message ?: e::class.simpleName.orEmpty(), retryable = false)
+            AttemptResult(e.message ?: e::class.simpleName.orEmpty(), retryable = false)
         } catch (e: HttpClientException) {
-            DeliveryFailure(e.message ?: e::class.simpleName.orEmpty(), retryable = true)
+            AttemptResult(e.message ?: e::class.simpleName.orEmpty(), retryable = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            DeliveryFailure(e.message ?: e::class.simpleName.orEmpty(), retryable = false)
+            AttemptResult(e.message ?: e::class.simpleName.orEmpty(), retryable = false)
         }
 
     private fun hostOf(url: String): String =
@@ -103,7 +105,7 @@ open class WebhookSender(
         data = event.data,
     )
 
-    private data class DeliveryFailure(val reason: String, val retryable: Boolean, val httpStatus: Int? = null)
+    private data class AttemptResult(val reason: String? = null, val retryable: Boolean = false, val httpStatus: Int? = null)
 }
 
 data class DeliveryResult(
